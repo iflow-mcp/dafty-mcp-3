@@ -1,6 +1,7 @@
 import express, { Request, Response } from 'express';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { TextContent } from '@modelcontextprotocol/sdk/types.js';
 import {
   SearchRentalPropertiesInputSchema,
@@ -57,29 +58,6 @@ export async function startServer() {
     }
   );
 
-  const app = express();
-  const port = Number(process.env.PORT) || 4000;
-  let transport: SSEServerTransport;
-
-  app.get('/sse', (req: Request, res: Response) => {
-    transport = new SSEServerTransport('/message', res);
-    server.connect(transport);
-  });
-
-  app.post('/message', express.json(), (req: Request, res: Response) => {
-    if (transport) {
-      transport.handlePostMessage(req, res, req.body);
-    } else {
-      res.status(400).send('SSE transport not initialized');
-    }
-  });
-
-  app.listen(port, () => {
-    logger.info(
-      `Dafty MCP server (refactored) running on http://localhost:${port}. Search uses scraping. Details uses API (likely non-functional).`
-    );
-  });
-
   // Tool for parsing a natural language query
   server.tool(
     'parse_query',
@@ -104,4 +82,38 @@ export async function startServer() {
       }
     }
   );
+
+  // Check if we should use stdio or SSE transport
+  const transportType = process.env.TRANSPORT_TYPE || 'stdio';
+
+  if (transportType === 'stdio') {
+    // Use stdio transport for MCP
+    const transport = new StdioServerTransport();
+    await server.connect(transport);
+    logger.info('Dafty MCP server running with stdio transport');
+  } else {
+    // Use SSE transport (original implementation)
+    const app = express();
+    const port = Number(process.env.PORT) || 4000;
+    let transport: SSEServerTransport;
+
+    app.get('/sse', (req: Request, res: Response) => {
+      transport = new SSEServerTransport('/message', res);
+      server.connect(transport);
+    });
+
+    app.post('/message', express.json(), (req: Request, res: Response) => {
+      if (transport) {
+        transport.handlePostMessage(req, res, req.body);
+      } else {
+        res.status(400).send('SSE transport not initialized');
+      }
+    });
+
+    app.listen(port, () => {
+      logger.info(
+        `Dafty MCP server (refactored) running on http://localhost:${port}. Search uses scraping. Details uses API (likely non-functional).`
+      );
+    });
+  }
 }
